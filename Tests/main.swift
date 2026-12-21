@@ -8,6 +8,8 @@ func check(_ passed: Bool, _ name: String) {
     print("PASS", name)
 }
 
+check(Set(sortedKeyNames) == Set(keys.keys), "all key options remain available")
+
 var events = [String]()
 var router = Router { action, down in events.append(action.label + (down ? "+" : "-")) }
 let key = Action(key: "N", mask: 12)
@@ -62,6 +64,21 @@ let model = Model(store: store)
 model.router = Router { _,_ in fatalError("unexpected action") }
 model.model = "DualShock 4 · Wireless Controller"
 model.buttons = (Array(names.keys) + Array(faces.keys)).sorted()
+let diagramIDs = PadKey.layout.map(\.id)
+check(model.additionalButtons == ["Touchpad Button"], "unplaced controls reachable from map menu")
+for id in diagramIDs + model.additionalButtons {
+    model.selectOnMap(id)
+    check(model.selected == id, "map selects " + id)
+}
+model.selectOnMap("unavailable")
+check(model.selected == "Touchpad Button" && model.seen.isEmpty && model.presses == 0 &&
+      model.profile.isEmpty && model.router.held.isEmpty, "map cannot fire or fabricate input")
+model.selectOnMap("Button X")
+model.draft = click
+model.selectOnMap("Button Y")
+model.selectOnMap("Button X")
+check(model.draft == click, "return to draft via map")
+model.drafts.removeAll()
 model.receive("Button A", true)
 check(model.selected == "Button A" && model.profile.isEmpty, "press to select without execution")
 model.draft = key
@@ -132,6 +149,9 @@ live.router = Router { _,_ in fatalError("unexpected device output") }
 live.connect([first,second], preferred: second)
 check(live.current === second, "use system current, not first controller")
 live.physical(first, "Button A", true)
+live.physical(first, "Button A", true)
+check(live.presses == 1, "repeated down does not inflate count")
+check(live.buttons == orderedButtons(first.inputs), "CLI and live layout use identical IDs")
 live.physical(first, "Button A", false)
 check(live.current === first && live.selected == "Button A" && live.seen == ["Button A"], "follow active controller and first press")
 live.rename("Example pad")
@@ -159,6 +179,7 @@ RunLoop.main.run(until: Date().addingTimeInterval(0.05))
 check(live.router.held.isEmpty && live.presses == 1, "native GameController release callback")
 live.connect([], preferred: nil)
 
+check(PadKey.identifiers.count == 17, "all diagram keys cached")
 let ids = PadKey.layout.map(\.id)
 check(Set(ids).count == ids.count && Set(ids) == Set(model.buttons).subtracting(["Touchpad Button"]), "each physical reference occurs once")
 check(PadKey.layout.first { $0.mark == "RS / R3" }?.id == "Right Thumbstick Button", "RS points to right stick click")
@@ -168,7 +189,7 @@ model.selected = "Right Thumbstick Button"
 model.profiles[model.model] = [model.selected: Action(kind: .app, path: "/Applications/Example.app")]
 model.aliases[model.model] = "Example Controller"
 if CommandLine.arguments.contains("--sheet") {
-    let host = NSHostingView(rootView: ButtonGuide(state: model).padding(22).frame(width:580,height:485)
+    let host = NSHostingView(rootView: ButtonGuide(state: model, hovered: .constant(nil)).padding(22).frame(width:580,height:485)
         .background(Color(nsColor:.windowBackgroundColor)))
     let w = NSWindow(contentRect: NSRect(x:0,y:0,width:580,height:485), styleMask:.borderless,backing:.buffered,defer:false)
     w.appearance = NSAppearance(named:.darkAqua)
@@ -178,10 +199,38 @@ if CommandLine.arguments.contains("--sheet") {
     host.cacheDisplay(in: host.bounds,to:rep)
     try rep.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:".build/guide.png"))
 }
+// Exercise the shipping editor and its native popup while changing selections.
+do {
+    model.selectOnMap("Button X")
+    model.draft = key
+    let editor = makeEditorWindow(state: model)
+    let view = editor.contentView!
+    func popup(_ view: NSView) -> NSPopUpButton? {
+        if let menu = view as? NSPopUpButton, menu.numberOfItems == sortedKeyNames.count { return menu }
+        for child in view.subviews {
+            if let menu = popup(child) { return menu }
+        }
+        return nil
+    }
+    view.layoutSubtreeIfNeeded()
+    let menu = popup(view)
+    check(menu != nil && menu?.titleOfSelectedItem == key.key, "native key menu shows draft")
+    model.selectOnMap("Button Y")
+    view.needsLayout = true
+    view.layoutSubtreeIfNeeded()
+    check(popup(view) === menu && menu?.titleOfSelectedItem == Action().key, "reuse menu and reset selection")
+    menu?.selectItem(withTitle: "Z")
+    if let menu { _ = menu.sendAction(menu.action, to: menu.target) }
+    check(model.draft.key == "Z" && !editor.isVisible, "native selection updates only current draft")
+    model.selectOnMap("Button X")
+    check(model.draft == key, "other button draft preserved")
+    model.drafts.removeAll()
+}
 let sheet = NSImage(size: NSSize(width: 1680, height: 640))
 sheet.lockFocus()
 for i in 0...1 {
-    model.draft = i == 0 ? key : launch
+    model.selected = i == 0 ? "Button X" : "Right Thumbstick Button"
+    if i == 0 { model.draft = key } else { model.drafts.removeAll() }
     let size = i == 0 ? NSSize(width: 720,height: 490) : NSSize(width: 920,height: 590)
     let host = NSHostingView(rootView: MapperView(state: model))
     let window = NSWindow(contentRect: NSRect(origin: .zero,size: size), styleMask: [.borderless],
@@ -205,5 +254,20 @@ sheet.unlockFocus()
 if CommandLine.arguments.contains("--sheet") {
     try NSBitmapImageRep(data: sheet.tiffRepresentation!)!.representation(using: .png, properties: [:])!
         .write(to: URL(fileURLWithPath: ".build/views.png"))
+}
+for theme in [NSAppearance.Name.aqua, .darkAqua] {
+    let host = NSHostingView(rootView: ControllerPanel(state: model, openEditor: {}))
+    let window = NSWindow(contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: false)
+    window.appearance = NSAppearance(named: theme)
+    window.contentView = host
+    window.setContentSize(host.fittingSize)
+    host.layoutSubtreeIfNeeded()
+    check(!window.isVisible && host.bounds.size == NSSize(width: 300, height: 480), "menu panel")
+    if CommandLine.arguments.contains("--sheet") {
+        let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds)!
+        host.cacheDisplay(in: host.bounds, to: rep)
+        try rep.representation(using: .png, properties: [:])!
+            .write(to: URL(fileURLWithPath: ".build/\(theme.rawValue).png"))
+    }
 }
 print("\(count) checks passed")

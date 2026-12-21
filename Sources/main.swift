@@ -4,9 +4,51 @@ import GameController
 let root = Bundle.main.bundleURL.deletingLastPathComponent()
 let store = Store(url: root.appendingPathComponent("Local/mappings.json"))
 
-class Delegate: NSObject, NSApplicationDelegate {
+class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDelegate {
     let state = Model(store: store)
-    var window: NSWindow!
+    private var window: NSWindow?
+    private var item: NSStatusItem?
+    private let panel = NSPopover()
+
+    @objc private func togglePanel() {
+        guard let button = item?.button else { return }
+        if panel.isShown { panel.performClose(nil); return }
+        if panel.contentViewController == nil {
+            panel.contentViewController = NSHostingController(rootView: ControllerPanel(state: state) { [weak self] in
+                self?.showEditor()
+            })
+        }
+        panel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        alignPanel()
+    }
+
+    func popoverDidShow(_ notification: Notification) { alignPanel() }
+
+    private func alignPanel() {
+        guard let anchor = item?.button?.window, let window = panel.contentViewController?.view.window,
+              window.frame.intersects(anchor.frame) else { return }
+        let bottom = anchor.screen?.visibleFrame.minY ?? -CGFloat.greatestFiniteMagnitude
+        window.setFrameOrigin(NSPoint(x: window.frame.minX, y: max(bottom, anchor.frame.minY - window.frame.height)))
+    }
+
+    private func showEditor() {
+        panel.performClose(nil)
+        if window == nil {
+            let window = makeEditorWindow(state: state)
+            window.delegate = self
+            window.center()
+            self.window = window
+        }
+        window?.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showEditor()
+        return true
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
         let appMenu = NSMenu()
@@ -14,17 +56,20 @@ class Delegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(withTitle: "退出 \(productName)", action: #selector(NSApplication.terminate(_:)),
                         keyEquivalent: "q")
         NSApp.mainMenu = menu
+        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        item?.button?.image = NSImage(systemSymbolName: "gamecontroller", accessibilityDescription: productName)
+        item?.button?.image?.isTemplate = true
+        item?.button?.toolTip = productName
+        item?.button?.target = self
+        item?.button?.action = #selector(togglePanel)
+        panel.delegate = self
+        panel.behavior = .transient
         state.observe()
-        window = NSWindow(contentViewController: NSHostingController(rootView: MapperView(state: state)))
-        window.title = productName
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-        window.isReleasedWhenClosed = false
-        window.setContentSize(.init(width: 900, height: 640))
-        window.center()
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate()
+        if !CommandLine.arguments.contains("--menu-only") { showEditor() }
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func windowWillClose(_ notification: Notification) {
+        if notification.object as? NSWindow === window { NSApp.terminate(nil) }
+    }
     func applicationWillTerminate(_ notification: Notification) { state.attach(nil) }
 }
 
@@ -37,15 +82,21 @@ func printJSON<T: Encodable>(_ value: T) throws {
 switch CommandLine.arguments.dropFirst().first {
 case "--devices":
     _ = NSApplication.shared
-    let monitor = Model(store: store)
-    monitor.observe()
-    RunLoop.main.run(until: Date().addingTimeInterval(1))
-    monitor.refresh()
-    let result = monitor.devices.map { device in
-        monitor.attach(device)
-        return [monitor.model: monitor.buttons]
+    // Return a snapshot as soon as initial discovery settles, with a
+    // bounded wait for slow registration when no controller is visible.
+    let deadline = ProcessInfo.processInfo.systemUptime + 1
+    var devices = GCController.controllers()
+    var stableSince = ProcessInfo.processInfo.systemUptime
+    while ProcessInfo.processInfo.systemUptime < deadline {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        let next = GCController.controllers()
+        if !devices.elementsEqual(next, by: { $0 === $1 }) {
+            devices = next
+            stableSince = ProcessInfo.processInfo.systemUptime
+        }
+        if !devices.isEmpty && ProcessInfo.processInfo.systemUptime - stableSince >= 0.05 { break }
     }
-    monitor.attach(nil)
+    let result = devices.map { [$0.model: orderedButtons($0.inputs)] }
     try printJSON(result)
 case "--mappings":
     do { try printJSON(store.read()) }

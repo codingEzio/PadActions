@@ -1,30 +1,29 @@
 import AppKit
 import GameController
-import Combine
+import Observation
 
-final class Model: ObservableObject {
-    @Published var devices: [GCController] = []
-    @Published var current: GCController?
-    @Published var model = ""
-    @Published var buttons: [String] = []
-    @Published var selected = ""
-    @Published var profiles: Profiles = [:]
-    @Published var drafts: Profiles = [:]
-    @Published var trusted = false
-    @Published var error = ""
-    @Published var blocked = false
-    @Published var router = Router { _,_ in }
-    @Published var aliases = [String: String]()
-    @Published var seen = Set<String>()
-    @Published var lastInput = ""
-    @Published var presses = 0
-    @Published var showAll = false
+@Observable final class Model {
+    var devices: [GCController] = []
+    var current: GCController?
+    var model = ""
+    var buttons: [String] = []
+    var selected = ""
+    var profiles: Profiles = [:]
+    var drafts: Profiles = [:]
+    var trusted = false
+    var error = ""
+    var blocked = false
+    var router = Router { _,_ in }
+    var aliases = [String: String]()
+    var seen = Set<String>()
+    var lastInput = ""
+    var presses = 0
 
     var aliasURL: URL { store.url.deletingLastPathComponent().appendingPathComponent("names.json") }
     var displayName: String { aliases[model] ?? model }
     var visibleButtons: [String] {
         buttons.filter { id in
-            showAll || id != "Touchpad Button" || seen.contains(id) || profile[id] != nil || drafts[model]?[id] != nil
+            id != "Touchpad Button" || seen.contains(id) || profile[id] != nil || drafts[model]?[id] != nil
         }
     }
     func rename(_ name: String) {
@@ -37,7 +36,7 @@ final class Model: ObservableObject {
             aliases = next
         } catch { self.error = "无法保存手柄名称。" }
     }
-    private var observers = [NSObjectProtocol]()
+    @ObservationIgnored private var observers = [NSObjectProtocol]()
     let store: Store
 
     var profile: Profile { profiles[model] ?? [:] }
@@ -45,10 +44,10 @@ final class Model: ObservableObject {
         get { drafts[model]?[selected] ?? profile[selected] ?? Action() }
         set { drafts[model, default: [:]][selected] = newValue }
     }
-    let spotify = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client")
+    @ObservationIgnored lazy var spotify = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.spotify.client")
 
     func permitted(_ action: Action) -> Bool { action.kind == .app || trusted }
-    var available: Int { buttons.compactMap { profile[$0] }.filter(permitted).count }
+    var available: Int { buttons.lazy.compactMap { self.profile[$0] }.filter(permitted).count }
 
     func openAccess() {
         let address = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
@@ -131,7 +130,7 @@ final class Model: ObservableObject {
                 }
             }
         }
-        devices = connected
+        if !devices.elementsEqual(connected, by: { $0 === $1 }) { devices = connected }
         if current == nil || !devices.contains(where: { $0 === current }) {
             attach(devices.first(where: { $0 === preferred }) ?? devices.first)
         }
@@ -146,11 +145,10 @@ final class Model: ObservableObject {
     func physical(_ device: GCController, _ id: String, _ down: Bool) {
         if down { follow(device) }
         guard device === current, buttons.contains(id) else { return }
-        if down {
-            seen.insert(id)
+        if down && !router.held.contains(id) {
+            if !seen.contains(id) { seen.insert(id) }
             lastInput = id
             presses += 1
-            if !router.enabled { selected = id }
         }
         receive(id, down)
     }
@@ -178,19 +176,13 @@ final class Model: ObservableObject {
         lastInput = ""
         presses = 0
         seen.removeAll()
-        showAll = false
         current = device
         model = device?.model ?? ""
         selected = ""
         buttons = []
         guard let device else { return }
         let inputs = device.inputs
-        let order = ["Button A", "Button B", "Button X", "Button Y",
-                     "Direction Pad Up", "Direction Pad Down", "Direction Pad Left", "Direction Pad Right",
-                     "Left Shoulder", "Right Shoulder", "Left Trigger", "Right Trigger",
-                     "Left Thumbstick Button", "Right Thumbstick Button",
-                     "Button Menu", "Button Options", "Button Home", "Touchpad Button"]
-        buttons = order.filter { inputs[$0] != nil } + inputs.keys.filter { !order.contains($0) }.sorted()
+        buttons = orderedButtons(inputs)
         selected = buttons.first(where: { profile[$0] != nil }) ?? ""
         for (id, button) in inputs where button.isPressed { router.input(id, true, nil) }
     }
@@ -236,5 +228,16 @@ final class Model: ObservableObject {
             drafts[owner, default: [:]][id] = value
             if model == owner { selected = id }
         }
+    }
+}
+
+extension Model {
+    var additionalButtons: [String] {
+        return buttons.filter { !PadKey.identifiers.contains($0) }
+    }
+
+    func selectOnMap(_ id: String) {
+        guard buttons.contains(id) else { return }
+        selected = id
     }
 }

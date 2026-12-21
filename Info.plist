@@ -4,8 +4,8 @@
 <key>CFBundleName</key><string>PadActions</string>
 <key>CFBundleIdentifier</key><string>io.github.codingEzio.PadActions</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>4</string>
-<key>CFBundleShortVersionString</key><string>1.2</string>
+<key>CFBundleVersion</key><string>8</string>
+<key>CFBundleShortVersionString</key><string>1.5</string>
 <key>LSMinimumSystemVersion</key><string>27.0</string>
 <key>GCSupportsControllerUserInteraction</key><true/>
 </dict></plist>

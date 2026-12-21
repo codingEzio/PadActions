@@ -1,16 +1,17 @@
 {
   "host": "macOS 27, Apple Silicon (built on 27.4)",
-  "setup": "Existing Xcode with macOS SDK, swiftc in Swift 5 mode, codesign, Xcode actool and Bash",
+  "setup": "Existing Xcode with macOS SDK, swiftc in Swift 5 mode, codesign, strip, Xcode actool and Bash",
   "build": "./mapper build",
   "test": "./mapper test (graphical login, no controller required)",
+  "benchmark": "./mapper benchmark (offscreen layout, no controller required)",
   "run": "./mapper run",
   "deploy": "Keep PadActions.app in the writable project root. No installer.",
-  "frameworks": ["SwiftUI","AppKit","Foundation","Combine","GameController","CoreGraphics","ApplicationServices"],
+  "frameworks": ["SwiftUI","AppKit","Foundation","Combine","Observation","GameController","CoreGraphics","ApplicationServices"],
   "runtime": "GameController compatible controller. Accessibility only for keyboard and mouse.",
   "data": "Local/mappings.json and Local/names.json beside the app, created on save",
   "environment": [],
   "services": [],
   "network": false,
   "dependencies": [],
-  "history": ["1.0 uses Apple SDK frameworks provided by macOS. No redistributed dependencies.", "1.1 builds an original static ICNS from Artwork/Icon.swift using AppKit and system iconutil.", "1.1.1 replaces static artwork with Artwork/PadActions.icon, compiled by Xcode actool for native macOS appearances."]
+  "history": ["1.0 uses Apple SDK frameworks provided by macOS. No redistributed dependencies.", "1.1 builds an original static ICNS from Artwork/Icon.swift using AppKit and system iconutil.", "1.1.1 replaces static artwork with Artwork/PadActions.icon, compiled by Xcode actool for native macOS appearances.", "1.5 uses Apple Observation and Xcode strip. No third-party runtime."]
 }

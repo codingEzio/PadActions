@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 
 let productName = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "PadActions"
 
@@ -17,6 +18,7 @@ let keys = [
     "F1":122,"F2":120,"F3":99,"F4":118,"F5":96,"F6":97,
     "F7":98,"F8":100,"F9":101,"F10":109,"F11":103,"F12":111
 ]
+let sortedKeyNames = keys.keys.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
 let modifiers = ["⌃ Control", "⌥ Option", "⇧ Shift", "⌘ Command"]
 let mouseNames = ["左键", "右键", "中键"]
 
@@ -76,15 +78,15 @@ struct Store {
 
 // One owner per output. A second binding to the same physical key cannot
 // change its modifiers or release it while the first is still down.
-struct Router {
+@Observable final class Router {
     private(set) var enabled = false
     private(set) var held = Set<String>()
-    private var active = [String: Action]()
-    var emit: (Action, Bool) -> Void
+    @ObservationIgnored private var active = [String: Action]()
+    @ObservationIgnored var emit: (Action, Bool) -> Void
 
     init(emit: @escaping (Action, Bool) -> Void) { self.emit = emit }
 
-    mutating func setEnabled(_ value: Bool) {
+    func setEnabled(_ value: Bool) {
         enabled = value
         if !value {
             for action in active.values { emit(action, false) }
@@ -93,7 +95,7 @@ struct Router {
     }
 
     @discardableResult
-    mutating func input(_ id: String, _ down: Bool, _ action: Action?) -> Bool {
+    func input(_ id: String, _ down: Bool, _ action: Action?) -> Bool {
         if !down {
             held.remove(id)
             if let old = active.removeValue(forKey: id) { emit(old, false) }
@@ -109,7 +111,7 @@ struct Router {
         return true
     }
 
-    mutating func detach() {
+    func detach() {
         setEnabled(false)
         held.removeAll()
     }

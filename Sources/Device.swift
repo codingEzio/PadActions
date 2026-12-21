@@ -51,3 +51,12 @@ func recordedKey(_ code: UInt16, _ flags: NSEvent.ModifierFlags) -> Action? {
     let mask = order.indices.reduce(0) { flags.contains(order[$1]) ? $0 | (1 << $1) : $0 }
     return Action(key: key, mask: mask)
 }
+
+func orderedButtons(_ inputs: [String: GCControllerButtonInput]) -> [String] {
+    let order = ["Button A", "Button B", "Button X", "Button Y",
+                 "Direction Pad Up", "Direction Pad Down", "Direction Pad Left", "Direction Pad Right",
+                 "Left Shoulder", "Right Shoulder", "Left Trigger", "Right Trigger",
+                 "Left Thumbstick Button", "Right Thumbstick Button",
+                 "Button Menu", "Button Options", "Button Home", "Touchpad Button"]
+    return order.filter { inputs[$0] != nil } + inputs.keys.filter { !order.contains($0) }.sorted()
+}
