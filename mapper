@@ -1,0 +1,32 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+name="$(plutil -extract CFBundleName raw Info.plist)"
+app="$name.app"
+if [[ "${1:-}" == run ]]; then exec open "$app"; fi
+mkdir -p .build/tmp
+export TMPDIR="$PWD/.build/tmp/" HOME="$PWD/.build" CFFIXED_USER_HOME="$PWD/.build" CLANG_MODULE_CACHE_PATH="$PWD/.build/modules"
+compile() { swiftc -swift-version 5 -module-cache-path "$CLANG_MODULE_CACHE_PATH" -j 4 "$@"; }
+bin="$app/Contents/MacOS/Mapper"
+case "${1:-help}" in
+  build)
+    mkdir -p "$app/Contents/Resources"
+    xcrun actool --compile "$PWD/$app/Contents/Resources" --platform macosx --target-device mac \
+      --minimum-deployment-target "$(plutil -extract LSMinimumSystemVersion raw Info.plist)" \
+      --app-icon "$name" --output-partial-info-plist "$PWD/.build/icons.plist" "$PWD/Artwork/$name.icon"
+    compile Sources/*.swift -o .build/Mapper
+    mkdir -p "$app/Contents/MacOS"
+    cp Info.plist "$app/Contents/"
+    /usr/libexec/PlistBuddy -c "Merge .build/icons.plist" "$app/Contents/Info.plist"
+    mv .build/Mapper "$bin"
+    codesign --force --sign - "$app"
+    codesign --verify --strict "$app"
+    ;;
+  test)
+    compile Sources/{Core,Model,Device,View,ButtonGuide}.swift Tests/main.swift -o .build/tests
+    .build/tests "${@:2}"
+    ;;
+  devices|mappings) exec "$bin" "--$1" ;;
+  help|--help) echo "./mapper build | test | run | devices | mappings" ;;
+  *) echo "Unknown command. Use ./mapper help" >&2; exit 2 ;;
+esac

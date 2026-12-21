@@ -1,0 +1,5 @@
+.build/
+Local/
+*.app/
+.DS_Store
+/TASKS.md
