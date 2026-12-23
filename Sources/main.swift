@@ -9,18 +9,43 @@ class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDele
     private var window: NSWindow?
     private var item: NSStatusItem?
     private let panel = NSPopover()
+    private var monitors: [Any] = []
 
-    @objc private func togglePanel() {
+    @MainActor @objc private func togglePanel() {
         guard let button = item?.button else { return }
-        if panel.isShown { panel.performClose(nil); return }
+        if panel.isShown { MenuPopover.close(panel); return }
         if panel.contentViewController == nil {
             panel.contentViewController = NSHostingController(rootView: ControllerPanel(state: state) { [weak self] in
                 self?.showEditor()
             })
         }
-        panel.animates = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        panel.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        MenuPopover.show(panel, at: button)
         alignPanel()
+        guard panel.isShown else { return }
+        let clicks: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+        let local = NSEvent.addLocalMonitorForEvents(matching: clicks) { [weak self] event in
+            self?.dismissOutside(event)
+            return event
+        }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: clicks) { [weak self] event in
+            self?.dismissOutside(event)
+        }
+        monitors = [local, global].compactMap { $0 }
+    }
+
+    @MainActor private func dismissOutside(_ event: NSEvent) {
+        guard let window = panel.contentViewController?.view.window,
+              let button = item?.button, let anchorWindow = button.window else { return }
+        let point = event.window?.convertPoint(toScreen: event.locationInWindow) ?? event.locationInWindow
+        let anchor = anchorWindow.convertToScreen(button.convert(button.bounds, to: nil))
+        if !window.frame.contains(point) && !anchor.contains(point) {
+            MenuPopover.close(panel)
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        monitors.forEach(NSEvent.removeMonitor)
+        monitors.removeAll()
     }
 
     func popoverDidShow(_ notification: Notification) { alignPanel() }
@@ -32,8 +57,8 @@ class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDele
         window.setFrameOrigin(NSPoint(x: window.frame.minX, y: max(bottom, anchor.frame.minY - window.frame.height)))
     }
 
-    private func showEditor() {
-        panel.performClose(nil)
+    @MainActor private func showEditor() {
+        MenuPopover.close(panel)
         if window == nil {
             let window = makeEditorWindow(state: state)
             window.delegate = self
@@ -63,7 +88,7 @@ class Delegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSPopoverDele
         item?.button?.target = self
         item?.button?.action = #selector(togglePanel)
         panel.delegate = self
-        panel.behavior = .transient
+        panel.behavior = .applicationDefined
         state.observe()
         if !CommandLine.arguments.contains("--menu-only") { showEditor() }
     }
