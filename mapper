@@ -1,6 +1,13 @@
 #!/bin/bash
 set -eu
 cd "$(dirname "$0")"
+if [[ "$PWD" == "$(cd ../Z-Platform/.. 2>/dev/null && pwd)/M-PadActions" && -f app.toml && -x ../Z-Platform/zp ]]; then
+  export PATH="/opt/homebrew/bin:$PATH"
+  case "${1:-}" in
+    run) exec ../Z-Platform/zp start padactions ;;
+    build) exec ../Z-Platform/zp build padactions ;;
+  esac
+fi
 name="$(plutil -extract CFBundleName raw Info.plist)"
 app="$name.app"
 if [[ "${1:-}" == run ]]; then exec open "$app"; fi

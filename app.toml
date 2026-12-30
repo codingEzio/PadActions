@@ -1,0 +1,20 @@
+id = "padactions"
+name = "M-PadActions"
+kind = "mac"
+status = "active"
+managed = true
+exempt = false
+autostart = false
+data_paths = ["./Local"]
+config_paths = ["./requirements.json", "./Info.plist", "./Local/mappings.json", "./Local/names.json"]
+git_policy = "private"
+app_bundle = "~/Applications/PadActions.app"
+bundle_id = "io.github.codingEzio.PadActions"
+tcc_permissions = ["Accessibility"]
+
+[backup]
+"policy" = "preserve in place"
+
+[package]
+"profile" = "mac"
+"inputs" = ["Artwork", "Info.plist", "Sources", "mapper"]
